@@ -25,6 +25,10 @@ import { OrganizationUser } from '../../enterprise/database/entities/organizatio
 import { Workspace } from '../../enterprise/database/entities/workspace.entity'
 import { WorkspaceUser } from '../../enterprise/database/entities/workspace-user.entity'
 import { LoginMethod } from '../../enterprise/database/entities/login-method.entity'
+import { FileScanStatus } from './FileScanStatus'
+import { ProcessingQueue } from './ProcessingQueue'
+import { MalwareScanAuditLog } from './MalwareScanAuditLog'
+import { MalwareScanCleanupLog } from './MalwareScanCleanupLog'
 
 export const entities = {
     ChatFlow,
@@ -55,5 +59,9 @@ export const entities = {
     OrganizationUser,
     Workspace,
     WorkspaceUser,
-    LoginMethod
+    LoginMethod,
+    FileScanStatus,
+    ProcessingQueue,
+    MalwareScanAuditLog,
+    MalwareScanCleanupLog
 }
