@@ -2,6 +2,11 @@ import { getRepository, In } from 'typeorm'
 import { ProcessingQueue, QueueStatus, OperationType } from '../database/entities/ProcessingQueue'
 import { FileScanStatus } from '../database/entities/FileScanStatus'
 import { MalwareScanAuditService } from './malwareScanAudit.service'
+import { getMalwareScanConfig } from '../config/malwareScan.config'
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
+import { getS3Config } from '../../../components/src/storageUtils'
+import { getRunningExpressApp } from '../utils/getRunningExpressApp'
+import { Readable } from 'stream'
 
 interface QueueEntryData {
     fileScanId: string
@@ -22,16 +27,15 @@ export class ProcessingQueueService {
         const expiresAt = new Date()
         expiresAt.setMinutes(expiresAt.getMinutes() + (data.expiresInMinutes || 60))
 
-        const queueEntry = repository.create({
-            fileScanId: data.fileScanId,
-            operationType: data.operationType,
-            operationData: data.operationData,
-            userId: data.userId || null,
-            contextId: data.contextId || null,
-            queueStatus: 'pending',
-            expiresAt,
-            retryCount: 0
-        })
+        const queueEntry = new ProcessingQueue()
+        queueEntry.fileScanId = data.fileScanId
+        queueEntry.operationType = data.operationType
+        queueEntry.operationData = data.operationData
+        queueEntry.userId = data.userId || undefined
+        queueEntry.contextId = data.contextId || undefined
+        queueEntry.queueStatus = 'pending'
+        queueEntry.expiresAt = expiresAt
+        queueEntry.retryCount = 0
 
         const saved = await repository.save(queueEntry)
 
@@ -137,36 +141,110 @@ export class ProcessingQueueService {
     private static async executeOperation(entry: ProcessingQueue): Promise<void> {
         switch (entry.operationType) {
             case 'docstore_ingest':
-                // The document store ingestion will be triggered automatically
-                // when the file becomes available in production bucket
-                // This is handled by the existing DocumentStore service
+                await this.executeDocStoreIngest(entry)
                 break
 
             case 'dataset_import':
                 // Dataset import operations
                 // Trigger the dataset import process with the file
+                console.log(`Dataset import operation not yet implemented for queue entry ${entry.id}`)
                 break
 
             case 'chat_message':
                 // Chat message file processing
                 // The file is already linked to the message, processing happens automatically
+                console.log(`Chat message operation completed automatically for queue entry ${entry.id}`)
                 break
 
             case 'assistant_upload':
                 // Assistant file upload processing
+                console.log(`Assistant upload operation not yet implemented for queue entry ${entry.id}`)
                 break
 
             case 'api_callback':
                 // API callback processing
                 if (entry.operationData.callbackUrl) {
                     // Make HTTP callback to notify external system
-                    // Implementation depends on requirements
+                    console.log(`API callback operation not yet implemented for queue entry ${entry.id}`)
                 }
                 break
 
             default:
                 console.log(`Unknown operation type: ${entry.operationType}`)
         }
+    }
+
+    /**
+     * Execute document store ingestion operation
+     */
+    private static async executeDocStoreIngest(entry: ProcessingQueue): Promise<void> {
+        const appServer = getRunningExpressApp()
+        if (!appServer) {
+            throw new Error('Express app not available')
+        }
+
+        const { operationData, fileScan, contextId, userId } = entry
+        const { requestBody, requestParams, fileMetadata } = operationData
+
+        // Get the file from production bucket
+        const config = getMalwareScanConfig()
+        const { s3Client } = getS3Config()
+        
+        // Read file from production bucket
+        const getObjectResponse = await s3Client.send(
+            new GetObjectCommand({
+                Bucket: config.productionBucket,
+                Key: fileScan.fileKey
+            })
+        )
+
+        let fileBuffer: Buffer
+        const body = getObjectResponse.Body
+        if (body instanceof Readable) {
+            const streamToString = await body.transformToString('base64')
+            fileBuffer = Buffer.from(streamToString, 'base64')
+        } else {
+            // @ts-ignore
+            fileBuffer = Buffer.concat(body.toArray())
+        }
+
+        // Create a file-like object for the document store service
+        // The file is already in production bucket at fileScan.fileKey
+        // The service will read it using getFileFromUpload(file.path ?? file.key)
+        const file: Express.Multer.File = {
+            fieldname: 'files',
+            originalname: fileMetadata.originalFilename,
+            encoding: '7bit',
+            mimetype: fileMetadata.mimeType,
+            size: fileMetadata.size,
+            buffer: fileBuffer,
+            destination: '',
+            filename: fileMetadata.originalFilename,
+            path: fileScan.fileKey, // S3 key - getFileFromUpload will read from production bucket
+            key: fileScan.fileKey, // Also set key property
+            stream: null as any
+        } as any
+
+        // Get orgId and workspaceId from operation data or file scan
+        const orgId = fileScan.orgId || operationData.orgId || ''
+        const workspaceId = operationData.workspaceId || ''
+        const subscriptionId = operationData.subscriptionId || ''
+
+        // Import document store service dynamically to avoid circular dependencies
+        const documentStoreServiceModule = await import('../services/documentstore')
+        const documentStoreService = documentStoreServiceModule.default
+        
+        // Execute the document store operation
+        // Note: requestBody should contain the document store upsert data
+        await documentStoreService.upsertDocStoreMiddleware(
+            requestParams.id || contextId || '',
+            requestBody as any, // IDocumentStoreUpsertData
+            [file],
+            orgId,
+            workspaceId,
+            subscriptionId,
+            appServer.usageCacheManager
+        )
     }
 
     /**

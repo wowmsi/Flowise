@@ -538,6 +538,24 @@ const upsertDocStoreMiddleware = async (req: Request, res: Response, next: NextF
         const subscriptionId = req.user?.activeOrganizationSubscriptionId || ''
         const body = req.body
         const files = (req.files as Express.Multer.File[]) || []
+        
+        // Check if malware scanning is enabled and files are being scanned
+        if ((req as any).malwareScanEnabled && files.length === 0 && (req as any).fileScans) {
+            // Files are being scanned, return scanning status
+            const fileScans = (req as any).fileScans as any[]
+            return res.status(202).json({
+                message: 'Files uploaded successfully, malware scanning in progress',
+                scanning: true,
+                files: fileScans.map(scan => ({
+                    scanId: scan.id,
+                    fileKey: scan.fileKey,
+                    originalFilename: scan.originalFilename,
+                    scanStatus: scan.scanStatus,
+                    statusUrl: `/api/v1/malware-scan/status/${scan.fileKey}`
+                }))
+            })
+        }
+        
         const apiResponse = await documentStoreService.upsertDocStoreMiddleware(
             req.params.id,
             body,

@@ -940,23 +940,23 @@ const checkIfStreamValid = async (
     for (const endingNode of endingNodes) {
         const endingNodeData = endingNode.data || {} // Ensure endingNodeData is never undefined
 
-        const isEndingNode = endingNodeData?.outputs?.output === 'EndingNode'
+        const isEndingNode = (endingNodeData as any)?.outputs?.output === 'EndingNode'
 
         // Once custom function ending node exists, no need to do follow-up checks.
         if (isEndingNode) continue
 
         if (
-            endingNodeData.outputs &&
-            Object.keys(endingNodeData.outputs).length &&
-            !Object.values(endingNodeData.outputs ?? {}).includes(endingNodeData.name)
+            (endingNodeData as any).outputs &&
+            Object.keys((endingNodeData as any).outputs).length &&
+            !Object.values((endingNodeData as any).outputs ?? {}).includes((endingNodeData as any).name)
         ) {
             throw new InternalFlowiseError(
                 StatusCodes.INTERNAL_SERVER_ERROR,
-                `Output of ${endingNodeData.label} (${endingNodeData.id}) must be ${endingNodeData.label}, can't be an Output Prediction`
+                `Output of ${(endingNodeData as any).label} (${(endingNodeData as any).id}) must be ${(endingNodeData as any).label}, can't be an Output Prediction`
             )
         }
 
-        isStreamValid = isFlowValidForStream(nodes, endingNodeData)
+        isStreamValid = isFlowValidForStream(nodes, endingNodeData as any)
     }
 
     isStreamValid = (streaming === 'true' || streaming === true) && isStreamValid

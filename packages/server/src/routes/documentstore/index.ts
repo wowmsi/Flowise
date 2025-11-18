@@ -2,10 +2,17 @@ import express from 'express'
 import { checkPermission, checkAnyPermission } from '../../enterprise/rbac/PermissionCheck'
 import documentStoreController from '../../controllers/documentstore'
 import { getMulterStorage } from '../../utils'
+import { malwareScanUploadMiddleware, validateFileSize } from '../../middlewares/malwareScanMiddleware'
 
 const router = express.Router()
 
-router.post(['/upsert/', '/upsert/:id'], getMulterStorage().array('files'), documentStoreController.upsertDocStoreMiddleware)
+router.post(
+    ['/upsert/', '/upsert/:id'],
+    validateFileSize,
+    getMulterStorage().array('files'),
+    malwareScanUploadMiddleware('docstore'),
+    documentStoreController.upsertDocStoreMiddleware
+)
 
 router.post(['/refresh/', '/refresh/:id'], documentStoreController.refreshDocStoreMiddleware)
 
